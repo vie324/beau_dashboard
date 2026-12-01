@@ -16,6 +16,7 @@ import {
 import { assignLanes } from "@/helper/utils/laneLayout";
 import { AppointmentModal } from "@/feature/reservation/components/AppointmentModal";
 import { TimeBlockModal } from "@/feature/reservation/components/TimeBlockModal";
+import { TimeGridLines } from "@/feature/reservation/components/TimeGridLines";
 import type { ReservationRow } from "@/feature/reservation/services/getReservations";
 import type { ReservationOptimisticAction } from "@/feature/reservation/types/optimistic";
 
@@ -377,13 +378,13 @@ export function StaffWeekBoard({
                     });
                   }}
                 >
-                  {hours.map((m) => (
-                    <div
-                      key={m}
-                      className="absolute inset-x-0 border-t border-line/40"
-                      style={{ top: (m - startMin) * PX_PER_MIN }}
-                    />
-                  ))}
+                  {/* 目盛り線（正時=太線 / 30分=濃い線）。1分=1px なので15分線は引かない */}
+                  <TimeGridLines
+                    startMin={startMin}
+                    endMin={endMin}
+                    pxPerMin={PX_PER_MIN}
+                    stepMin={30}
+                  />
 
                   {d.breakStartMin != null &&
                     d.breakEndMin != null &&
