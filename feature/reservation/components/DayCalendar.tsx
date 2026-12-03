@@ -7,6 +7,10 @@ import { statusMeta } from "@/helper/utils/status";
 import { jstMinutesOfDay } from "@/helper/utils/time";
 import { assignLanes } from "@/helper/utils/laneLayout";
 import { OffDutyTag } from "@/feature/reservation/components/OffDutyTag";
+import {
+  TimeGridLines,
+  timeGridLineKind,
+} from "@/feature/reservation/components/TimeGridLines";
 import type { ReservationRow } from "@/feature/reservation/services/getReservations";
 
 const PX_PER_MIN = 2; // 縦軸の高さ（1分=2px → 1時間=120px / 15分=30px）
@@ -335,7 +339,11 @@ export function DayCalendar({
             {quarters.map((m) => (
               <div
                 key={`q${m}`}
-                className="absolute right-1 -translate-y-1/2 text-[10px] tabular-nums text-faint opacity-60"
+                className={`absolute right-1 -translate-y-1/2 text-[10px] tabular-nums ${
+                  timeGridLineKind(m) === "half"
+                    ? "font-medium text-muted"
+                    : "text-faint opacity-60"
+                }`}
                 style={{ top: (m - startMin) * PX_PER_MIN }}
               >
                 {minToTime(m)}
@@ -454,22 +462,13 @@ export function DayCalendar({
                   onEmptyClick(col.staffId, minToTime(snapped));
                 }}
               >
-                {/* Hour gridlines */}
-                {hours.map((m) => (
-                  <div
-                    key={m}
-                    className="absolute inset-x-0 border-t border-line/40"
-                    style={{ top: (m - startMin) * PX_PER_MIN }}
-                  />
-                ))}
-                {/* Quarter-hour gridlines（15分の薄い線） */}
-                {quarters.map((m) => (
-                  <div
-                    key={`q${m}`}
-                    className="pointer-events-none absolute inset-x-0 border-t border-line/20"
-                    style={{ top: (m - startMin) * PX_PER_MIN }}
-                  />
-                ))}
+                {/* 目盛り線（正時=太線 / 30分=濃い線 / 15分=薄い点線） */}
+                <TimeGridLines
+                  startMin={startMin}
+                  endMin={endMin}
+                  pxPerMin={PX_PER_MIN}
+                  stepMin={15}
+                />
 
                 {/* Break band */}
                 {breakBand &&
