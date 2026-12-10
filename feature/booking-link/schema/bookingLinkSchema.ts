@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  MAX_EXCLUDED_TIMES,
   MAX_SCHEDULE_DATES,
   MAX_SCHEDULE_SLOTS,
   isHhmm,
@@ -32,6 +33,13 @@ export const linkScheduleSchema = z
       dows: z.array(z.number().int().min(0).max(6)).max(7).default([]),
       timeFrom: hhmm.nullable().default(null),
       timeTo: hhmm.nullable().default(null),
+      excludedTimes: z
+        .array(hhmm)
+        .max(
+          MAX_EXCLUDED_TIMES,
+          `受け付けない開始時刻は${MAX_EXCLUDED_TIMES}件まで登録できます`,
+        )
+        .default([]),
       slots: z
         .array(z.object({ date: ymd, time: hhmm }))
         .max(MAX_SCHEDULE_SLOTS, `枠は${MAX_SCHEDULE_SLOTS}件まで登録できます`)
