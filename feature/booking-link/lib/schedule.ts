@@ -17,6 +17,11 @@ import { dayOfWeekFromYmd, jstDateTimeToDate } from "@/helper/utils/time";
  *            店舗の営業時間・休憩・休業日の設定は使わず、指定した枠をそのまま出す
  *            （スタッフ・設備の空きは通常どおり確認する）。
  *
+ * 枠限定以外で使える制限:
+ *   excludedTimes … 受け付けない開始時刻（例: ["13:00","19:00"]）。毎日その時刻に始まる枠を
+ *                   出さない。時間帯（timeFrom/timeTo）は連続した1区間しか指定できないので、
+ *                   途中の枠だけを止めたいときに使う。13:30 などほかの枠はそのまま
+ *
  * どのモードでも使える制限:
  *   slotCapacity … 1枠（同じ開始時刻）あたり、このリンクで受け付ける件数の上限
  *   maxBookings  … このリンクで受け付ける総数の上限（先着◯名）
@@ -64,6 +69,8 @@ export type LinkSchedule = {
    */
   timeFrom: string | null;
   timeTo: string | null;
+  /** always / range / dates: 受け付けない開始時刻（"HH:mm" の昇順・重複なし）。空 = なし */
+  excludedTimes: string[];
   /** slots: 受け付ける枠（日付・開始時刻の昇順・重複なし） */
   slots: ScheduleSlot[];
   /** 1枠（同じ開始時刻）あたりの受付件数の上限。null = 制限なし */
@@ -80,6 +87,8 @@ export type LinkSchedule = {
 /** 日付限定で選べる日数・枠限定で登録できる枠数の上限。 */
 export const MAX_SCHEDULE_DATES = 366;
 export const MAX_SCHEDULE_SLOTS = 300;
+/** 受け付けない開始時刻の上限（15分刻みで1日分）。 */
+export const MAX_EXCLUDED_TIMES = 96;
 
 /** 公開ページで1画面に並べる日数。 */
 export const DATE_PAGE_SIZE = 7;
@@ -101,6 +110,7 @@ export function emptySchedule(mode: ScheduleMode = "always"): LinkSchedule {
     dows: [],
     timeFrom: null,
     timeTo: null,
+    excludedTimes: [],
     slots: [],
     slotCapacity: null,
     maxBookings: null,
@@ -158,6 +168,11 @@ function normalizeDows(v: unknown): number[] {
   return dows.length === 7 ? [] : dows;
 }
 
+/** 正しい "HH:mm" だけを残し、重複を除いて昇順に並べる。 */
+export function normalizeTimes(v: unknown): string[] {
+  return Array.isArray(v) ? uniqSorted(v.filter(isHhmm)) : [];
+}
+
 export function slotKey(slot: ScheduleSlot): string {
   return `${slot.date} ${slot.time}`;
 }
@@ -196,6 +211,7 @@ export function normalizeSchedule(v: unknown): LinkSchedule | null {
     dows: normalizeDows(o.dows),
     timeFrom: isHhmm(o.timeFrom) ? o.timeFrom : null,
     timeTo: isHhmm(o.timeTo) ? o.timeTo : null,
+    excludedTimes: normalizeTimes(o.excludedTimes),
     slots: normalizeSlots(o.slots),
     slotCapacity: positiveInt(o.slotCapacity),
     maxBookings: positiveInt(o.maxBookings),
@@ -237,6 +253,7 @@ export function isUnrestricted(s: LinkSchedule): boolean {
     normalizeDows(s.dows).length === 0 &&
     !s.timeFrom &&
     !s.timeTo &&
+    normalizeTimes(s.excludedTimes).length === 0 &&
     s.slotCapacity == null &&
     s.maxBookings == null &&
     !(s.leadMinutes > 0) &&
@@ -265,6 +282,8 @@ export function serializeSchedule(s: LinkSchedule): string | null {
   if (s.mode !== "slots") {
     if (isHhmm(s.timeFrom)) out.timeFrom = s.timeFrom;
     if (isHhmm(s.timeTo)) out.timeTo = s.timeTo;
+    const excluded = normalizeTimes(s.excludedTimes);
+    if (excluded.length) out.excludedTimes = excluded;
   }
   if (positiveInt(s.slotCapacity)) out.slotCapacity = s.slotCapacity;
   if (positiveInt(s.maxBookings)) out.maxBookings = s.maxBookings;
@@ -329,9 +348,18 @@ export function isScheduleDate(s: LinkSchedule, date: string): boolean {
   }
 }
 
-/** 開始時刻が時間帯の範囲内か（両端を含む）。枠限定は登録した枠そのものなので常に true。 */
+/** 「受け付けない開始時刻」に入れた時刻か。枠限定は登録した枠そのものなので常に false。 */
+export function isExcludedTime(s: LinkSchedule, time: string): boolean {
+  return s.mode !== "slots" && s.excludedTimes.includes(time);
+}
+
+/**
+ * その開始時刻を受け付けるか: 時間帯の範囲内（両端を含む）で、受け付けない開始時刻でもない。
+ * 枠限定は登録した枠そのものなので常に true。
+ */
 export function withinTimeWindow(s: LinkSchedule, time: string): boolean {
   if (s.mode === "slots") return true;
+  if (isExcludedTime(s, time)) return false;
   if (s.timeFrom && time < s.timeFrom) return false;
   if (s.timeTo && time > s.timeTo) return false;
   return true;
@@ -714,6 +742,9 @@ export function describeSchedule(s: LinkSchedule, today: string): string[] {
         ? `${s.timeFrom} 開始のみ`
         : `${timeWindowLabel(s)}に開始`,
     );
+  }
+  if (s.mode !== "slots" && s.excludedTimes.length) {
+    out.push(`${listWithRest(s.excludedTimes, 4, "件")} 開始は受け付けない`);
   }
   if (s.slotCapacity != null) out.push(`各枠 ${s.slotCapacity}件まで`);
   if (s.maxBookings != null) out.push(`先着 ${s.maxBookings}件`);

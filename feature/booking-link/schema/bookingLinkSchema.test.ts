@@ -56,6 +56,17 @@ describe("linkScheduleSchema", () => {
     ).toBe("受付期間の終了は開始より後にしてください");
   });
 
+  it("受け付けない開始時刻は HH:mm で、上限まで", () => {
+    expect(parse({ excludedTimes: ["13:00", "19:00"] }).success).toBe(true);
+    expect(parse({ excludedTimes: ["13時"] }).success).toBe(false);
+    const all = Array.from({ length: 97 }, (_, i) =>
+      `${String(Math.floor((i * 15) / 60) % 24).padStart(2, "0")}:${String((i * 15) % 60).padStart(2, "0")}`,
+    );
+    expect(firstError({ excludedTimes: all })).toBe(
+      "受け付けない開始時刻は96件まで登録できます",
+    );
+  });
+
   it("実在しない日付・時刻・不正な件数は弾く", () => {
     expect(parse({ mode: "dates", dates: ["2026-02-30"] }).success).toBe(false);
     expect(

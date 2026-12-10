@@ -7,6 +7,7 @@ import { MultiDateCalendar } from "@/feature/booking-link/components/MultiDateCa
 import {
   DOW_ORDER,
   LEAD_TIME_OPTIONS,
+  MAX_EXCLUDED_TIMES,
   MAX_SCHEDULE_SLOTS,
   SCHEDULE_MODES,
   SCHEDULE_MODE_LABEL,
@@ -213,6 +214,88 @@ export function ScheduleDatesEditor({ value, onChange, today }: EditorProps) {
           </p>
         </div>
       )}
+
+      {value.mode !== "slots" && (
+        <ExcludedTimesEditor value={value} onChange={onChange} />
+      )}
+    </div>
+  );
+}
+
+/** 受け付けない開始時刻（例: 13:00・19:00 の枠だけを毎日止める）。 */
+function ExcludedTimesEditor({
+  value,
+  onChange,
+}: Omit<EditorProps, "today">) {
+  const id = useId();
+  const [time, setTime] = useState("");
+  const [hint, setHint] = useState<string | null>(null);
+
+  const add = () => {
+    if (!isHhmm(time)) {
+      setHint("止める開始時刻を入力してください");
+      return;
+    }
+    if (value.excludedTimes.includes(time)) {
+      setHint(`${time} はすでに止めています`);
+      return;
+    }
+    if (value.excludedTimes.length >= MAX_EXCLUDED_TIMES) {
+      setHint(`受け付けない開始時刻は${MAX_EXCLUDED_TIMES}件まで登録できます`);
+      return;
+    }
+    setHint(null);
+    onChange({ ...value, excludedTimes: toggleIn(value.excludedTimes, time) });
+    setTime("");
+  };
+
+  return (
+    <div>
+      <Label htmlFor={`${id}-excluded`}>受け付けない開始時刻</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id={`${id}-excluded`}
+          type="time"
+          value={time}
+          onChange={(e) => {
+            setHint(null);
+            setTime(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+          className="max-w-[9rem]"
+        />
+        <Button variant="outline" onClick={add}>
+          ＋ この時刻を止める
+        </Button>
+      </div>
+      {value.excludedTimes.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {value.excludedTimes.map((t) => (
+            <Chip
+              key={t}
+              onRemove={() =>
+                onChange({
+                  ...value,
+                  excludedTimes: value.excludedTimes.filter((x) => x !== t),
+                })
+              }
+              removeLabel={`${t} の受付を再開する`}
+            >
+              <span className="tabular-nums">{t}〜 停止中</span>
+            </Chip>
+          ))}
+        </div>
+      )}
+      {hint && <p className="mt-1 text-xs text-danger">{hint}</p>}
+      <p className="mt-1 text-[11px] text-faint">
+        毎日（上で曜日を選んだときはその曜日）、この時刻に始まる枠を予約ページに出しません。例: 13:00 と 19:00
+        を止めると、13:30 や 18:30 の枠はそのまま受け付けます。✕ で受付を再開します。予約表からスタッフが入れる予約には影響しません
+      </p>
     </div>
   );
 }

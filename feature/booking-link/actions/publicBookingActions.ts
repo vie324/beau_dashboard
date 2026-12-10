@@ -27,6 +27,7 @@ import {
 import {
   dateWindowRange,
   isBeforeDeadline,
+  isExcludedTime,
   isScheduleSlot,
   leadTimeLabel,
   openSlots,
@@ -270,7 +271,11 @@ export async function getPublicAvailability(input: {
       for (let m = from; m <= to; m += interval) timesSet.add(m);
     });
   }
-  const times = [...timesSet].sort((a, b) => a - b).map(hmString);
+  // 「受け付けない開始時刻」（例: 13:00・19:00）は毎日止めるので、行ごと出さない。
+  const times = [...timesSet]
+    .sort((a, b) => a - b)
+    .map(hmString)
+    .filter((t) => layout === "slots" || !isExcludedTime(schedule, t));
 
   const days: AvailabilityDay[] = page.dates.map((date, i) => {
     const dh = perDayHours[i];

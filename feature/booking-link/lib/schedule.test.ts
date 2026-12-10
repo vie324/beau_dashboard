@@ -10,6 +10,7 @@ import {
   groupSlotsByDate,
   hasUpcomingDates,
   ignoresShopHours,
+  isExcludedTime,
   isLocalDateTime,
   isScheduleDate,
   isScheduleSlot,
@@ -21,6 +22,7 @@ import {
   publishStateAt,
   scheduleDatePage,
   serializeSchedule,
+  withinTimeWindow,
   type LinkSchedule,
 } from "@/feature/booking-link/lib/schedule";
 
@@ -199,6 +201,78 @@ describe("isScheduleDate / isScheduleSlot", () => {
     expect(isScheduleSlot(TWO_SLOTS, "2026-10-21", "16:15")).toBe(true);
     expect(isScheduleSlot(TWO_SLOTS, "2026-10-21", "15:15")).toBe(false);
     expect(isScheduleSlot(TWO_SLOTS, "2026-10-22", "14:15")).toBe(false);
+  });
+});
+
+describe("受け付けない開始時刻（13:00・19:00 の枠だけを止める）", () => {
+  const STOP = schedule({ excludedTimes: ["13:00", "19:00"] });
+
+  it("止めた時刻だけを受け付けず、前後の枠はそのまま", () => {
+    expect(isScheduleSlot(STOP, "2026-10-21", "13:00")).toBe(false);
+    expect(isScheduleSlot(STOP, "2026-10-21", "19:00")).toBe(false);
+    expect(isScheduleSlot(STOP, "2026-10-21", "12:30")).toBe(true);
+    expect(isScheduleSlot(STOP, "2026-10-21", "13:30")).toBe(true);
+    expect(isScheduleSlot(STOP, "2026-10-21", "18:30")).toBe(true);
+    expect(withinTimeWindow(STOP, "13:00")).toBe(false);
+    expect(isExcludedTime(STOP, "13:15")).toBe(false);
+  });
+
+  it("時間帯・曜日・期間と組み合わせられる", () => {
+    const s = schedule({
+      mode: "range",
+      from: "2026-10-01",
+      dows: [6],
+      timeFrom: "10:00",
+      timeTo: "19:00",
+      excludedTimes: ["13:00"],
+    });
+    expect(isScheduleSlot(s, "2026-10-10", "13:00")).toBe(false); // 土
+    expect(isScheduleSlot(s, "2026-10-10", "14:00")).toBe(true);
+    expect(isScheduleSlot(s, "2026-10-10", "19:00")).toBe(true);
+    expect(isScheduleSlot(s, "2026-10-12", "14:00")).toBe(false); // 月
+  });
+
+  it("時間帯つきの日付限定でも止められる", () => {
+    const s = schedule({
+      mode: "dates",
+      dates: ["2026-10-21"],
+      timeFrom: "13:00",
+      timeTo: "15:00",
+      excludedTimes: ["13:00"],
+    });
+    expect(isScheduleSlot(s, "2026-10-21", "13:00")).toBe(false);
+    expect(isScheduleSlot(s, "2026-10-21", "13:30")).toBe(true);
+  });
+
+  it("枠限定は登録した枠そのものなので使わない（保存もしない）", () => {
+    const s = { ...TWO_SLOTS, excludedTimes: ["14:15"] };
+    expect(isExcludedTime(s, "14:15")).toBe(false);
+    expect(isScheduleSlot(s, "2026-10-21", "14:15")).toBe(true);
+    expect(JSON.parse(serializeSchedule(s)!).excludedTimes).toBeUndefined();
+  });
+
+  it("これだけでも保存され、読み込むと同じ設定に戻る（重複・不正な値は捨てる）", () => {
+    expect(isUnrestricted(STOP)).toBe(false);
+    const json = serializeSchedule(STOP);
+    expect(JSON.parse(json!)).toEqual({
+      mode: "always",
+      excludedTimes: ["13:00", "19:00"],
+    });
+    expect(parseSchedule(json)).toEqual(STOP);
+    expect(
+      parseSchedule(
+        '{"mode":"always","excludedTimes":["19:00","13:00","13:00","25:00",1300]}',
+      ).excludedTimes,
+    ).toEqual(["13:00", "19:00"]);
+    expect(parseSchedule('{"mode":"always"}').excludedTimes).toEqual([]);
+  });
+
+  it("設定内容の要約に出す（お客様向けの案内には出さない）", () => {
+    expect(describeSchedule(STOP, TODAY)).toEqual([
+      "営業日はいつでも",
+      "13:00・19:00 開始は受け付けない",
+    ]);
+    expect(publicScheduleNotices(STOP, TODAY)).toEqual([]);
   });
 });
 
