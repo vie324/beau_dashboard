@@ -17,6 +17,7 @@ import {
   emptySchedule,
   ignoresShopHours,
 } from "@/feature/booking-link/lib/schedule";
+import { selectedShopIds } from "@/feature/booking-link/lib/linkShops";
 import { toLocalDateString } from "@/helper/utils/time";
 
 /** 複製時の slug 案（"<元>-copy"。50文字・末尾英数字の制約に収める）。 */
@@ -80,7 +81,13 @@ export function BookingLinkForm({
         : initial.name
       : "",
     description: initial?.description ?? "",
-    shopId: initial?.shopId ?? "",
+    // 予約ページで選べる店舗。全店舗 = ブランド共通、1店舗 = その店舗限定
+    shopIds: initial
+      ? selectedShopIds(
+          { shopId: initial.shopId, shopIds: initial.shopIds },
+          shops.map((s) => s.id),
+        )
+      : shops.map((s) => s.id),
     isActive: initial?.isActive ?? true,
     requireStaffSelection: initial?.requireStaffSelection ?? false,
     allowOverflowAtBreak: initial?.allowOverflowAtBreak ?? true,
@@ -94,6 +101,14 @@ export function BookingLinkForm({
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
+
+  const toggleShop = (id: number) =>
+    setForm((f) => ({
+      ...f,
+      shopIds: f.shopIds.includes(id)
+        ? f.shopIds.filter((x) => x !== id)
+        : [...f.shopIds, id],
+    }));
 
   const toggleMenu = (id: number) =>
     setForm((f) => ({
@@ -110,15 +125,23 @@ export function BookingLinkForm({
     () => new Map(shops.map((s) => [s.id, s.name])),
     [shops],
   );
-  // 対象店舗を絞ったリンクでは、その店舗で使えるメニュー（共通 + その店舗限定）だけを出す。
+  const allShops = shops.length > 0 && shops.every((s) => form.shopIds.includes(s.id));
+  const shopSummary = allShops
+    ? `ブランド共通（全${shops.length}店舗）`
+    : form.shopIds.length === 1
+      ? `${shopName.get(form.shopIds[0]) ?? "店舗"} 限定`
+      : form.shopIds.length
+        ? `${form.shopIds.length}店舗を選択中`
+        : "未選択";
+  // 対象店舗を絞ったリンクでは、その店舗で使えるメニュー（共通 + 選んだ店舗限定）だけを出す。
   const visibleMenus = useMemo(
     () =>
-      form.shopId === ""
+      allShops
         ? menus
         : menus.filter(
-            (m) => m.shopId == null || m.shopId === Number(form.shopId),
+            (m) => m.shopId == null || form.shopIds.includes(m.shopId),
           ),
-    [menus, form.shopId],
+    [menus, form.shopIds, allShops],
   );
   // 削除済み・非公開・他店舗のメニューは選択できないので、保存対象からも外す。
   const selectedMenuIds = form.allowedMenuIds.filter((id) =>
@@ -132,7 +155,8 @@ export function BookingLinkForm({
       slug: form.slug,
       name: form.name,
       description: form.description || undefined,
-      shopId: form.shopId === "" ? undefined : Number(form.shopId),
+      // 店舗が1つも無いブランドでは送らない（サーバー側でブランド共通として扱う）
+      ...(shops.length ? { shopIds: form.shopIds } : {}),
       isActive: form.isActive,
       requireStaffSelection: form.requireStaffSelection,
       allowOverflowAtBreak: form.allowOverflowAtBreak,
@@ -156,7 +180,9 @@ export function BookingLinkForm({
     fd.set("slug", parsed.data.slug);
     fd.set("name", form.name);
     fd.set("description", form.description);
-    if (form.shopId !== "") fd.set("shopId", String(form.shopId));
+    if (parsed.data.shopIds) {
+      fd.set("shopIds", JSON.stringify(parsed.data.shopIds));
+    }
     fd.set("isActive", String(form.isActive));
     fd.set("requireStaffSelection", String(form.requireStaffSelection));
     fd.set("allowOverflowAtBreak", String(form.allowOverflowAtBreak));
@@ -255,18 +281,55 @@ export function BookingLinkForm({
           </div>
 
           <div>
-            <Label>対象店舗</Label>
-            <Select
-              value={form.shopId}
-              onChange={(e) => set("shopId", e.target.value)}
-            >
-              <option value="">ブランド共通（来店者が店舗を選択）</option>
-              {shops.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} 限定
-                </option>
-              ))}
-            </Select>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wider text-muted">
+                対象店舗
+              </span>
+              <span className="flex items-center gap-2 text-[11px] text-faint">
+                {shopSummary}
+                {!allShops && shops.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      set(
+                        "shopIds",
+                        shops.map((s) => s.id),
+                      )
+                    }
+                    className="text-accent hover:underline"
+                  >
+                    すべて選択
+                  </button>
+                )}
+              </span>
+            </div>
+            <div className="divide-y divide-line/60 rounded-xl border border-line bg-surface">
+              {shops.length === 0 && (
+                <p className="px-3 py-3 text-xs text-faint">店舗がありません</p>
+              )}
+              {shops.map((s) => {
+                const on = form.shopIds.includes(s.id);
+                return (
+                  <label
+                    key={s.id}
+                    className={`flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-sm transition-colors ${
+                      on ? "bg-accent-soft/50 text-ink" : "text-ink hover:bg-elevated/40"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggleShop(s.id)}
+                      className="h-4 w-4 accent-accent"
+                    />
+                    <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-faint">
+              予約ページで来店者が選べる店舗です。すべてにチェックするとブランド共通（今後追加する店舗も含む）、1店舗だけならその店舗限定、2店舗以上ならチェックした店舗の中から選ぶ予約ページになります
+            </p>
           </div>
 
           <div>

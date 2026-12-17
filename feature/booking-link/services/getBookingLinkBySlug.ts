@@ -4,6 +4,7 @@ import { toLocalDateString } from "@/helper/utils/time";
 import {
   findPublicLink,
   getLinkStatus,
+  linkShopWhere,
   type LinkStatus,
 } from "@/feature/booking-link/lib/linkDb";
 import { publicScheduleNotices } from "@/feature/booking-link/lib/schedule";
@@ -85,12 +86,12 @@ export async function getBookingLinkBySlug(
     return { ...base, shops: [], menus: [], staffsByShop: {} };
   }
 
-  // Resolve shops: a fixed shop, or every shop in the brand.
+  // 店舗: 1店舗限定 / 選んだ複数店舗 / ブランドの全店舗
   const shops = await db.shop.findMany({
     where: {
       deletedAt: null,
       brandId: link.brandId,
-      ...(link.shopId ? { id: link.shopId } : {}),
+      ...linkShopWhere(link),
     },
     orderBy: [{ sortNumber: "asc" }, { id: "asc" }],
     select: { id: true, name: true },

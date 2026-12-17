@@ -4,9 +4,17 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/helper/lib/db";
 import { getCurrentUser } from "@/helper/lib/auth";
 import { getActiveBrandId } from "@/helper/lib/shop-context";
-import { getBookingScheduleSupport } from "@/helper/lib/schemaSupport";
+import {
+  getBookingLinkShopsSupport,
+  getBookingScheduleSupport,
+} from "@/helper/lib/schemaSupport";
 import { bookingLinkSchema } from "@/feature/booking-link/schema/bookingLinkSchema";
 import { serializeSchedule } from "@/feature/booking-link/lib/schedule";
+import {
+  linkShopScope,
+  normalizeLinkShops,
+  serializeLinkShopIds,
+} from "@/feature/booking-link/lib/linkShops";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -20,6 +28,18 @@ function readForm(formData: FormData) {
     }
   } catch {
     allowedMenuIds = [];
+  }
+
+  // 対象店舗（JSON の ID 配列）。送られてこない = shopId から決める（古い画面用）。
+  // 読めない値は null にして検証エラーにする。
+  let shopIds: unknown = undefined;
+  const rawShopIds = formData.get("shopIds");
+  if (typeof rawShopIds === "string") {
+    try {
+      shopIds = JSON.parse(rawShopIds);
+    } catch {
+      shopIds = null;
+    }
   }
 
   // 受付する日時（JSON）。送られてこない = 変更しない（古い画面からの保存で
@@ -42,6 +62,7 @@ function readForm(formData: FormData) {
     shopId: formData.get("shopId")
       ? Number(formData.get("shopId"))
       : undefined,
+    shopIds,
     isActive: formData.get("isActive") === "true",
     requireStaffSelection: formData.get("requireStaffSelection") === "true",
     allowOverflowAtBreak:
@@ -85,12 +106,30 @@ export async function saveBookingLink(
   }
 
   // 対象店舗はこのブランドの店舗に限る（他ブランド・削除済みだと公開ページが空になる）。
-  if (input.shopId) {
-    const shop = await db.shop.findFirst({
-      where: { id: input.shopId, brandId, deletedAt: null },
+  // 全店舗を選んだらブランド共通、1店舗なら店舗限定、2店舗以上ならその店舗だけ。
+  const brandShopIds = (
+    await db.shop.findMany({
+      where: { brandId, deletedAt: null },
       select: { id: true },
-    });
-    if (!shop) return { ok: false, error: "対象店舗の指定が正しくありません" };
+    })
+  ).map((s) => s.id);
+  const selectedShops =
+    input.shopIds ?? (input.shopId ? [input.shopId] : brandShopIds);
+  const brandShopSet = new Set(brandShopIds);
+  if (selectedShops.some((id) => !brandShopSet.has(id))) {
+    return { ok: false, error: "対象店舗の指定が正しくありません" };
+  }
+  const linkShops = normalizeLinkShops(selectedShops, brandShopIds);
+
+  // 複数店舗の指定は shopIds 列に保存する。列が無い（DDL 未適用）のに黙って捨てると
+  // 「2院だけのつもりのリンクが全院で公開される」ので保存自体を止める。
+  const shopsSupported = await getBookingLinkShopsSupport();
+  if (linkShops.shopIds.length && !shopsSupported) {
+    return {
+      ok: false,
+      error:
+        "対象店舗を複数に絞るにはデータベースの更新が必要です。管理者に prisma/manual-migrations.sql の適用を依頼してください",
+    };
   }
 
   // 予約可能メニューは、公開ページで実際に出せるもの（未削除・公開・対象店舗で使える）
@@ -98,12 +137,6 @@ export async function saveBookingLink(
   // 「限定あり」のままになり、公開ページのメニューが空になってしまうため。
   let allowedMenuIds: number[] = [];
   if (input.allowedMenuIds.length) {
-    const brandShopIds = (
-      await db.shop.findMany({
-        where: { brandId, deletedAt: null },
-        select: { id: true },
-      })
-    ).map((s) => s.id);
     const usable = await db.menu.findMany({
       where: {
         id: { in: input.allowedMenuIds },
@@ -111,7 +144,7 @@ export async function saveBookingLink(
         isPublic: true,
         OR: [
           { shopId: null },
-          { shopId: { in: input.shopId ? [input.shopId] : brandShopIds } },
+          { shopId: { in: linkShopScope(linkShops) ?? brandShopIds } },
         ],
       },
       select: { id: true },
@@ -146,7 +179,10 @@ export async function saveBookingLink(
 
   const data = {
     brandId,
-    shopId: input.shopId ?? null,
+    shopId: linkShops.shopId,
+    ...(shopsSupported
+      ? { shopIds: serializeLinkShopIds(linkShops.shopIds) }
+      : {}),
     slug: input.slug,
     name: input.name,
     description: input.description ?? null,

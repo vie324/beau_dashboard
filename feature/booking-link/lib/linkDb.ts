@@ -1,7 +1,10 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/helper/lib/db";
-import { getBookingScheduleSupport } from "@/helper/lib/schemaSupport";
+import {
+  getBookingLinkShopsSupport,
+  getBookingScheduleSupport,
+} from "@/helper/lib/schemaSupport";
 import { FREEING_STATUSES } from "@/helper/utils/status";
 import { toLocalDateString } from "@/helper/utils/time";
 import {
@@ -11,10 +14,15 @@ import {
   type LinkSchedule,
   type ScheduleState,
 } from "@/feature/booking-link/lib/schedule";
+import {
+  linkShopScope,
+  parseLinkShopIds,
+} from "@/feature/booking-link/lib/linkShops";
 
 /**
- * BookingLink の schedule 以外の列。schedule は DDL 未適用の本番で P2022 に
- * ならないよう、getBookingScheduleSupport() が true のときだけ読む。
+ * BookingLink の schedule・shopIds 以外の列。この2列は DDL 未適用の本番で P2022 に
+ * ならないよう、getBookingScheduleSupport() / getBookingLinkShopsSupport() が
+ * true のときだけ読む。
  * （select を付けない findFirst / update は全列を読みに行くので使わないこと）
  */
 export const BOOKING_LINK_COLUMNS = {
@@ -35,20 +43,44 @@ export const BOOKING_LINK_COLUMNS = {
 
 export type LoadedLink = Prisma.BookingLinkGetPayload<{
   select: typeof BOOKING_LINK_COLUMNS;
-}> & { schedule: LinkSchedule };
+}> & {
+  schedule: LinkSchedule;
+  /** 2店舗以上に絞ったときの対象店舗（shopId が null のときだけ意味を持つ）。空 = 絞り込みなし */
+  shopIds: number[];
+};
 
-/** 公開中（有効・未削除）のリンクを受付日時の設定込みで読む。 */
+/** 公開中（有効・未削除）のリンクを受付日時・対象店舗の設定込みで読む。 */
 export async function findPublicLink(slug: string): Promise<LoadedLink | null> {
-  const withSchedule = await getBookingScheduleSupport();
+  const [withSchedule, withShops] = await Promise.all([
+    getBookingScheduleSupport(),
+    getBookingLinkShopsSupport(),
+  ]);
   const link = await db.bookingLink.findFirst({
     where: { slug, isActive: true, deletedAt: null },
-    select: { ...BOOKING_LINK_COLUMNS, schedule: withSchedule },
+    select: {
+      ...BOOKING_LINK_COLUMNS,
+      schedule: withSchedule,
+      shopIds: withShops,
+    },
   });
   if (!link) return null;
   return {
     ...link,
     schedule: parseSchedule(withSchedule ? link.schedule : null),
+    shopIds: parseLinkShopIds(withShops ? link.shopIds : null),
   };
+}
+
+/**
+ * リンクで予約できる店舗に絞る Shop の where 条件（ブランド共通なら絞らない）。
+ * `{ id: 選んだ店舗 }` と並べても上書きしないよう AND で足す。
+ */
+export function linkShopWhere(link: {
+  shopId: number | null;
+  shopIds: number[];
+}): Prisma.ShopWhereInput {
+  const scope = linkShopScope(link);
+  return scope ? { AND: [{ id: { in: scope } }] } : {};
 }
 
 type Client = Prisma.TransactionClient;

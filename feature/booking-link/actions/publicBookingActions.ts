@@ -20,6 +20,7 @@ import {
   countLinkBookings,
   findPublicLink,
   getLinkStatus,
+  linkShopWhere,
   isResourceBusy,
   liveLinkBookingWhere,
   lockPublicBooking,
@@ -109,7 +110,7 @@ export async function getPublicAvailability(input: {
       id: input.shopId,
       brandId: link.brandId,
       deletedAt: null,
-      ...(link.shopId ? { id: link.shopId } : {}),
+      ...linkShopWhere(link),
     },
     select: {
       id: true,
@@ -427,7 +428,7 @@ export async function submitPublicBooking(
       id: input.shopId,
       brandId: link.brandId,
       deletedAt: null,
-      ...(link.shopId ? { id: link.shopId } : {}),
+      ...linkShopWhere(link),
     },
     select: {
       id: true,

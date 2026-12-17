@@ -314,7 +314,11 @@ model Appointment {
 model BookingLink {
   id                    Int           @id @default(autoincrement())
   brandId               Int
+  // null = ブランド共通（shopIds で絞り込み可）。値あり = その1店舗限定。
   shopId                Int?
+  // JSON (TEXT): 対象店舗を2店舗以上に絞るときの店舗ID（例: "[1,3]"）。shopId が null のときだけ使う。
+  // null / 空 = 絞り込みなし（ブランドの全店舗）。形式は feature/booking-link/lib/linkShops.ts 参照。
+  shopIds               String?
   slug                  String        @unique
   name                  String
   description           String?
