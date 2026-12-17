@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { linkScheduleSchema } from "@/feature/booking-link/schema/bookingLinkSchema";
+import {
+  bookingLinkSchema,
+  linkScheduleSchema,
+} from "@/feature/booking-link/schema/bookingLinkSchema";
 import {
   emptySchedule,
   type LinkSchedule,
@@ -86,5 +89,27 @@ describe("linkScheduleSchema", () => {
     expect(r.success ? "" : r.error.issues[0]?.message).toBe(
       "受付する日時の設定を読み取れませんでした",
     );
+  });
+});
+
+describe("bookingLinkSchema の対象店舗", () => {
+  const base = { slug: "two-clinics", name: "2院の予約ページ" };
+
+  it("チェックした店舗の ID を受け取る", () => {
+    const r = bookingLinkSchema.safeParse({ ...base, shopIds: ["1", 3] });
+    expect(r.success && r.data.shopIds).toEqual([1, 3]);
+  });
+
+  it("1つも選んでいなければエラー", () => {
+    const r = bookingLinkSchema.safeParse({ ...base, shopIds: [] });
+    expect(r.success ? null : r.error.issues[0]?.message).toBe(
+      "対象店舗を1つ以上選んでください",
+    );
+  });
+
+  it("送られてこなければ未指定（古い画面からの保存は shopId で決める）", () => {
+    const r = bookingLinkSchema.safeParse({ ...base, shopId: 2 });
+    expect(r.success && r.data.shopIds).toBeUndefined();
+    expect(r.success && r.data.shopId).toBe(2);
   });
 });

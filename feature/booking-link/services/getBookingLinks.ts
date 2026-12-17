@@ -1,10 +1,17 @@
 import { db } from "@/helper/lib/db";
-import { getBookingScheduleSupport } from "@/helper/lib/schemaSupport";
+import {
+  getBookingLinkShopsSupport,
+  getBookingScheduleSupport,
+} from "@/helper/lib/schemaSupport";
 import {
   BOOKING_LINK_COLUMNS,
   liveLinkBookingWhere,
 } from "@/feature/booking-link/lib/linkDb";
 import { toLocalDateString } from "@/helper/utils/time";
+import {
+  linkShopScope,
+  parseLinkShopIds,
+} from "@/feature/booking-link/lib/linkShops";
 import {
   parseSchedule,
   scheduleState,
@@ -17,8 +24,12 @@ export type BookingLinkRow = {
   slug: string;
   name: string;
   description: string | null;
+  /** 1店舗限定のときの店舗（null = ブランド共通 or 複数店舗） */
   shopId: number | null;
-  shopName: string | null;
+  /** 2店舗以上に絞ったときの店舗（shopId が null のときだけ。空 = ブランド共通） */
+  shopIds: number[];
+  /** 対象店舗の名前（並びは店舗の表示順）。空 = ブランド共通 */
+  shopNames: string[];
   isActive: boolean;
   requireStaffSelection: boolean;
   allowOverflowAtBreak: boolean;
@@ -68,25 +79,45 @@ function parseReminder(raw: string | null): {
 export async function getBookingLinks(
   brandId: number,
 ): Promise<BookingLinkRow[]> {
-  const withSchedule = await getBookingScheduleSupport();
+  const [withSchedule, withShops] = await Promise.all([
+    getBookingScheduleSupport(),
+    getBookingLinkShopsSupport(),
+  ]);
   const links = await db.bookingLink.findMany({
     where: { brandId, deletedAt: null },
     orderBy: { id: "asc" },
-    select: { ...BOOKING_LINK_COLUMNS, schedule: withSchedule },
+    select: {
+      ...BOOKING_LINK_COLUMNS,
+      schedule: withSchedule,
+      shopIds: withShops,
+    },
   });
+  const linkShops = new Map(
+    links.map((l) => [
+      l.id,
+      {
+        shopId: l.shopId,
+        shopIds: l.shopId ? [] : parseLinkShopIds(withShops ? l.shopIds : null),
+      },
+    ]),
+  );
 
   const shopIds = [
-    ...new Set(
-      links.map((l) => l.shopId).filter((v): v is number => v != null),
-    ),
+    ...new Set([...linkShops.values()].flatMap((v) => linkShopScope(v) ?? [])),
   ];
   const shops = shopIds.length
     ? await db.shop.findMany({
         where: { id: { in: shopIds } },
+        orderBy: [{ sortNumber: "asc" }, { id: "asc" }],
         select: { id: true, name: true },
       })
     : [];
-  const shopName = new Map(shops.map((s) => [s.id, s.name]));
+  // 店舗の表示順を保ったまま、リンクの対象店舗の名前を並べる
+  const shopNamesOf = (scope: number[] | null): string[] => {
+    if (!scope) return [];
+    const ids = new Set(scope);
+    return shops.filter((s) => ids.has(s.id)).map((s) => s.name);
+  };
 
   const counts = links.length
     ? await db.appointment.groupBy({
@@ -106,13 +137,15 @@ export async function getBookingLinks(
     const reminder = parseReminder(l.reminderSettings);
     const schedule = parseSchedule(withSchedule ? l.schedule : null);
     const booked = bookedCount.get(l.id) ?? 0;
+    const target = linkShops.get(l.id) ?? { shopId: l.shopId, shopIds: [] };
     return {
       id: l.id,
       slug: l.slug,
       name: l.name,
       description: l.description,
-      shopId: l.shopId,
-      shopName: l.shopId ? (shopName.get(l.shopId) ?? null) : null,
+      shopId: target.shopId,
+      shopIds: target.shopIds,
+      shopNames: shopNamesOf(linkShopScope(target)),
       isActive: l.isActive,
       requireStaffSelection: l.requireStaffSelection,
       allowOverflowAtBreak: l.allowOverflowAtBreak,

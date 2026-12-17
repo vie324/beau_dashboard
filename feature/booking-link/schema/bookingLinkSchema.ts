@@ -105,8 +105,14 @@ export const bookingLinkSchema = z.object({
     ),
   name: z.string().trim().min(1, "リンク名を入力してください").max(80),
   description: z.string().trim().max(500).optional().nullable(),
-  // null = brand-common (店舗未指定)
+  // null = brand-common (店舗未指定)。shopIds が送られてきたときはそちらを使う（古い画面用）
   shopId: z.coerce.number().int().positive().optional().nullable(),
+  // 管理画面でチェックした対象店舗。未指定 = shopId から決める（古い画面からの保存）
+  shopIds: z
+    .array(z.coerce.number().int().positive())
+    .min(1, "対象店舗を1つ以上選んでください")
+    .max(200)
+    .optional(),
   isActive: z.coerce.boolean().default(true),
   requireStaffSelection: z.coerce.boolean().default(false),
   allowOverflowAtBreak: z.coerce.boolean().default(true),

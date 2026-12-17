@@ -190,10 +190,21 @@ export function BookingLinkList({
                 <dl className="grid flex-1 grid-cols-[auto_1fr] gap-x-4 gap-y-2 px-5 py-4 text-xs">
                   <dt className="text-faint">対象</dt>
                   <dd>
-                    {l.shopName ? (
-                      <Badge className="border-info/30 bg-info/10 text-info">
-                        {l.shopName}
-                      </Badge>
+                    {l.shopNames.length ? (
+                      <div className="flex flex-wrap gap-1">
+                        {l.shopNames.map((name) => (
+                          <Badge
+                            key={name}
+                            className="border-info/30 bg-info/10 text-info"
+                          >
+                            {name}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : l.shopId != null || l.shopIds.length ? (
+                      <span className="text-danger">
+                        対象店舗が削除されています（編集して選び直してください）
+                      </span>
                     ) : (
                       <span className="text-muted">ブランド共通</span>
                     )}

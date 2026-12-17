@@ -290,3 +290,9 @@ ALTER TABLE "Shop" ADD COLUMN IF NOT EXISTS "pointCampaigns" TEXT;
 ALTER TABLE "Shop" ALTER COLUMN "shippingFee" SET DEFAULT 780;
 ALTER TABLE "Shop" ALTER COLUMN "freeShippingThreshold" SET DEFAULT 10000;
 ALTER TABLE "Shop" ALTER COLUMN "pointRatePercent" SET DEFAULT 3;
+
+-- 2026-12: 予約リンクの対象店舗を複数選べるようにする（例: 3院のうち2院だけの予約ページ）
+-- BookingLink.shopIds に店舗IDの JSON 配列 (TEXT) を保存する。NULL = 絞り込みなし（従来どおり）
+-- なので、適用しただけでは既存リンクの挙動は変わらない。
+-- 未適用のあいだは「2店舗以上を選んだ予約リンク」を保存できない（1店舗限定・全店舗は従来どおり）。
+ALTER TABLE "BookingLink" ADD COLUMN IF NOT EXISTS "shopIds" TEXT;
